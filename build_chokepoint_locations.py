@@ -1,4 +1,4 @@
-# AI-generated with Claude Code (Anthropic) from the team's prompts; tested as described in docs/AI_USAGE.md
+# AI assisted generation error handling (timeouts and requests)
 """Download the latitude and longitude of each chokepoint from IMF PortWatch (for the dashboard's map).
 
 Output: data/processed/chokepoint_locations.csv  (chokepoint, lat, lon)

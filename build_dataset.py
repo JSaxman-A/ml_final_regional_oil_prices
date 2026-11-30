@@ -1,8 +1,9 @@
+# AI assisted generation error handling 
 """
 DS 6021 Oil Price Prediction - consolidated dataset builder.
 
 Pulls every public source listed in the repo README, resamples to weekly
-(Friday, W-FRI), and writes:
+(Friday, W-FRI, same as notebook 01), and writes:
     data/raw/*.csv                         one file per source, as downloaded
     data/processed/oil_dataset_weekly.csv  merged + engineered features + targets
 

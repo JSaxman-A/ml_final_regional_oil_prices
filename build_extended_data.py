@@ -1,4 +1,4 @@
-# AI-generated with Claude Code (Anthropic) from the team's prompts; tested as described in docs/AI_USAGE.md
+# AI Assisted
 """
 DS 6021 Oil Price Prediction - extended datasets (daily + monthly).
 
@@ -10,6 +10,8 @@ Writes three files next to the weekly dataset (build_dataset.py is unchanged):
                                     and next-month targets
     data/processed/steo_monthly.csv months 2010+ : EIA STEO forecast of next month's WTI
                                     (benchmark) and real-time OECD commercial inventories
+    data/processed/retail_weekly.csv weeks 2007+ : US pump prices (gasoline, diesel), wholesale
+                                    and crude predictors, next-month targets (household notebook)
     data/processed/hormuz_daily.csv calendar days 2020+ : Strait of Hormuz traffic vs normal
 
 Run from the repo root:  python build_extended_data.py
@@ -173,6 +175,57 @@ def build_daily():
 
 
 # ---------------------------------------------------------------- monthly
+def asof_before(series, dates):
+    """Value of a daily series as of the day before each date (what was known when the week's price was posted)."""
+    left = pd.DataFrame({'date': dates - pd.Timedelta(days=1)})
+    right = series.dropna().rename('v').rename_axis('date').reset_index()
+    return pd.merge_asof(left, right, on='date')['v'].values
+
+
+def build_retail():
+    """Weekly US average pump prices (EIA survey, Mondays) with wholesale and crude predictors, 2007+."""
+    retail = {'gas': load_fred('GASREGW', 'gas')['gas'],            # regular gasoline, $/gal, all formulations
+              'diesel': load_fred('GASDESW', 'diesel')['diesel']}  # on-highway diesel, $/gal
+    wholesale = {'gas': load_fred('DGASUSGULF', 'gas_wh')['gas_wh'],         # Gulf Coast conventional gasoline spot
+                 'diesel': load_fred('DDFUELUSGULF', 'diesel_wh')['diesel_wh']}  # Gulf Coast ULSD spot
+    wti = load_fred('DCOILWTICO', 'wti')['wti']
+    ovx = load_fred('OVXCLS', 'ovx')['ovx']
+    gpr = load_gpr_daily()['gpr_ma7']
+
+    dates = retail['gas'].index.intersection(retail['diesel'].index)
+    df = pd.DataFrame(index=dates)
+    df['wti'] = asof_before(wti.where(wti > 0), dates)
+    df['ovx'] = asof_before(ovx, dates)
+    df['gpr_ma7'] = asof_before(gpr, dates)
+    df['wti_chg4'] = np.log(df['wti']).diff(4)
+
+    for f in ['gas', 'diesel']:
+        df[f] = retail[f].reindex(dates)
+        df[f'{f}_wholesale'] = asof_before(wholesale[f], dates)
+        r = np.log(df[f]).diff()
+        w = np.log(df[f'{f}_wholesale']).diff()
+        df[f'{f}_chg1'] = r                       # pump price change this week
+        df[f'{f}_chg1_lag1'] = r.shift(1)
+        for k in range(1, 5):                     # wholesale change k weeks ago (k=1: latest week)
+            df[f'{f}_wh_chg{k}'] = w.shift(k - 1)
+        df[f'{f}_gap'] = np.log(df[f'{f}_wholesale'] / df[f])  # wholesale relative to pump price
+        df[f'{f}_gap_chg4'] = df[f'{f}_gap'].diff(4)
+        df[f'{f}_vol8'] = r.rolling(8).std() * np.sqrt(52) * 100       # pump-price volatility, annualized %
+        df[f'{f}_wh_vol8'] = w.rolling(8).std() * np.sqrt(52) * 100    # wholesale volatility, annualized %
+        # Targets: average pump price over the next 4 weekly surveys vs this week's price
+        avg_next = df[f].rolling(4).mean().shift(-4)
+        df[f'target_{f}_avg4_logchg'] = np.log(avg_next / df[f])
+        df[f'target_{f}_up4'] = np.where(df[f'target_{f}_avg4_logchg'].isna(), np.nan,
+                                         (df[f'target_{f}_avg4_logchg'] > 0).astype(float))
+        i = 600  # self-check on one row: the target really is the mean of the next 4 weekly prices
+        assert np.isclose(avg_next.iloc[i], df[f].iloc[i + 1:i + 5].mean())
+
+    df = df.loc['2007-06-01':]
+    df = df.dropna(subset=[c for c in df if not c.startswith('target_')])  # keep recent weeks whose targets are pending
+    df.index.name = 'date'
+    return df
+
+
 def build_hormuz_daily():
     """Strait of Hormuz traffic relative to its own recent normal (IMF PortWatch), lagged for publication."""
     pw = load_portwatch()[['hormuz_transits', 'hormuz_tankers']].asfreq('D')
@@ -277,6 +330,18 @@ if __name__ == '__main__':
     monthly.to_csv(f'{OUT}/oil_monthly.csv')
     print(f'  Saved oil_monthly.csv: {len(monthly):,} months x {monthly.shape[1]} columns, '
           f'{monthly.index.min().date()} -> {monthly.index.max().date()}')
+
+    print('Building retail weekly dataset...')
+    retail_all = build_retail()
+    retail = retail_all.dropna()
+    latest = retail_all.loc[retail_all.index > retail.index.max()]  # targets not known yet: what the app forecasts
+    assert retail.index.is_monotonic_increasing and retail.notna().all().all()
+    assert len(latest) <= 4 and latest.filter(like='target_').isna().all().all()
+    retail.to_csv(f'{OUT}/retail_weekly.csv')
+    latest.drop(columns=latest.filter(like='target_').columns).to_csv(f'{OUT}/retail_latest.csv')
+    print(f'  Saved retail_latest.csv: {len(latest)} recent weeks with targets still pending')
+    print(f'  Saved retail_weekly.csv: {len(retail):,} weeks x {retail.shape[1]} columns, '
+          f'{retail.index.min().date()} -> {retail.index.max().date()}')
 
     print('Building Hormuz daily dataset...')
     hormuz = build_hormuz_daily()
