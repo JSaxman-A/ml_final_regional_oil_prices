@@ -1,0 +1,13 @@
+pandas>=2.0
+numpy>=1.24
+matplotlib>=3.7
+seaborn>=0.12
+scikit-learn>=1.8  # the modeling notebook
+statsmodels>=0.14
+jupyter>=1.0
+requests>=2.31
+openpyxl>=3.1  # the build_*.py scripts read .xlsx downloads (World Bank)
+xlrd>=2.0      # ... and .xls downloads (EIA, GPR)
+plotly>=6.0
+# Dashboard (app/)
+streamlit>=1.65

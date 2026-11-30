@@ -1,0 +1,29 @@
+chokepoint,region,passage_type,eia_oil_chokepoint,china_oil_route
+Strait of Hormuz,Middle East,Strait,Yes,Yes
+Bab el-Mandeb Strait,Middle East,Strait,Yes,No
+Suez Canal,Middle East,Canal,Yes,No
+Malacca Strait,Southeast Asia & Oceania,Strait,Yes,Yes
+Bosporus Strait,Europe,Strait,Yes,No
+Oresund Strait,Europe,Strait,Yes,No
+Panama Canal,Americas,Canal,Yes,No
+Cape of Good Hope,Africa,Cape,Yes,No
+Dover Strait,Europe,Strait,No,No
+Gibraltar Strait,Europe,Strait,No,No
+Kerch Strait,Europe,Strait,No,No
+Korea Strait,East Asia,Strait,No,No
+Taiwan Strait,East Asia,Strait,No,Yes
+Luzon Strait,East Asia,Strait,No,Yes
+Bohai Strait,East Asia,Strait,No,Yes
+Tsugaru Strait,East Asia,Strait,No,No
+Sunda Strait,Southeast Asia & Oceania,Strait,No,Yes
+Lombok Strait,Southeast Asia & Oceania,Strait,No,Yes
+Makassar Strait,Southeast Asia & Oceania,Strait,No,Yes
+Balabac Strait,Southeast Asia & Oceania,Strait,No,No
+Mindoro Strait,Southeast Asia & Oceania,Strait,No,No
+Ombai Strait,Southeast Asia & Oceania,Strait,No,No
+Torres Strait,Southeast Asia & Oceania,Strait,No,No
+Yucatan Channel,Americas,Passage,No,No
+Windward Passage,Americas,Passage,No,No
+Mona Passage,Americas,Passage,No,No
+Magellan Strait,Americas,Strait,No,No
+Bering Strait,Arctic,Strait,No,No

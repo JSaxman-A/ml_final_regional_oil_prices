@@ -1,0 +1,10 @@
+<svg width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Chokepoint Logo / Mark">
+<rect width="32" height="32" rx="8" fill="#1D4ED8"/>
+<g id="icon/strait">
+<path id="Vector" d="M7 8H25V11.5C21.5 11.5 19.5 14 16 14C12.5 14 10.5 11.5 7 11.5V8Z" fill="white"/>
+<path id="Vector_2" d="M7 24H25V20.5C21.5 20.5 19.5 18 16 18C12.5 18 10.5 20.5 7 20.5V24Z" fill="white"/>
+<path id="Vector_3" d="M16 17.4C16.7732 17.4 17.4 16.7732 17.4 16C17.4 15.2268 16.7732 14.6 16 14.6C15.2268 14.6 14.6 15.2268 14.6 16C14.6 16.7732 15.2268 17.4 16 17.4Z" fill="white"/>
+</g>
+</g>
+</svg>
