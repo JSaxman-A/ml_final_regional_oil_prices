@@ -1,6 +1,6 @@
 # AI-generated with Claude Code (Anthropic) from the team's prompts; tested as described in docs/AI_USAGE.md
-"""The dashboard's main visual: regional oil prices on a world map, the routes between them with their price gaps,
-and tanker traffic at each chokepoint. Built as HTML (shown with st.html) so the price cards sit on their routes,
+"""The dashboard's main visual: Brent and WTI on a world map, the route between them with their price gap,
+and tanker traffic at each chokepoint. Built as HTML (shown with st.html) so the price card sits on its route,
 as in the team's Claude Design board. No Streamlit imports, so it can be tested.
 """
 import base64
@@ -43,18 +43,13 @@ def pct(x: float) -> str:
 
 
 def usual_gaps(data: M.Data) -> dict:
-    """Each gap's 2019-2025 average: its usual level before the 2026 closure."""
-    gaps = M.dubai_gaps(data).loc[:'2025-12-01']
-    return {'brent_wti': data.weekly.loc[:'2025-12-31', 'brent_wti_gap'].mean(),
-            'brent_dubai': gaps['brent_dubai_wb'].mean(), 'wti_dubai': gaps['wti_dubai_wb'].mean()}
+    """The gap's 2019-2025 average: its usual level before the 2026 closure."""
+    return {'brent_wti': data.weekly.loc[:'2025-12-31', 'brent_wti_gap'].mean()}
 
 
 def normal_ranges(data: M.Data) -> dict:
-    """Each gap's normal range: its 10th to 90th percentile in 2019-2025. Outside it = wider or narrower than usual."""
-    gaps = M.dubai_gaps(data).loc[:'2025-12-01']
-    return {'brent_wti': data.weekly.loc[:'2025-12-31', 'brent_wti_gap'].quantile([0.1, 0.9]).tolist(),
-            'brent_dubai': gaps['brent_dubai_wb'].quantile([0.1, 0.9]).tolist(),
-            'wti_dubai': gaps['wti_dubai_wb'].quantile([0.1, 0.9]).tolist()}
+    """The gap's normal range: its 10th to 90th percentile in 2019-2025. Outside it = wider or narrower than usual."""
+    return {'brent_wti': data.weekly.loc[:'2025-12-31', 'brent_wti_gap'].quantile([0.1, 0.9]).tolist()}
 
 
 # status -> chip background, chip text, card border
@@ -64,29 +59,18 @@ TONE = {'Wider than usual': ('#FEF0C7', '#93370D', '#FEC84B'),
 
 def comparisons(data: M.Data, week, expected: dict | None = None, r2: dict | None = None,
                 model_label: str = 'Model expects') -> list:
-    """The three regional comparisons for a week, all described the same way (for the map cards and the what-if tiles).
-    `expected` / `r2`: the model's expected gap and its out-of-fold R², keyed by gap ('brent_wti', 'brent_dubai_wb', ...);
-    `model_label` names that number on the map cards ('Scenario' once the user has moved a slider).
+    """The Brent - WTI comparison for a week (for the map card and the what-if tile), as a one-item list.
+    `expected` / `r2`: the model's expected gap and its out-of-fold R², keyed by gap ('brent_wti');
+    `model_label` names that number on the map card ('Scenario' once the user has moved a slider).
     `moved` / `held`: in a scenario, the first price moves with the gap and the second is held at its real value."""
     week = pd.Timestamp(week)
     p = M.prices_for_week(data, week)
-    wb = p['wb']
     usual, ranges = usual_gaps(data), normal_ranges(data)
     rows = [{'key': 'brent_wti', 'model_key': 'brent_wti', 'title': 'Brent − WTI', 'color': '#1D4ED8',
              'actual': p['brent_wti'],
              'source': f'Week ending {week:%b} {week.day}, {week.year} · FRED',
-             'second_text': 'Single source (daily prices)',
+             'second_text': 'Weekly average of daily prices',
              'prices': f'Brent {money(p["brent"])} − WTI {money(p["wti"])}', 'moved': 'Brent', 'held': ('WTI', p['wti'])}]
-    if wb is not None:
-        wb_brent, wti_month = wb['dubai'] + wb['gap'], wb['dubai'] + wb['wti_gap']
-        rows += [{'key': 'brent_dubai', 'model_key': 'brent_dubai_wb', 'title': 'Brent − Dubai', 'color': '#B45309',
-                  'actual': wb['gap'], 'source': f'{wb["month"]:%b %Y} avg · World Bank',
-                  'second_text': 'Single source (monthly averages)',
-                  'prices': f'Brent {money(wb_brent)} − Dubai {money(wb["dubai"])}', 'moved': 'Brent', 'held': ('Dubai', wb['dubai'])},
-                 {'key': 'wti_dubai', 'model_key': 'wti_dubai_wb', 'title': 'WTI − Dubai', 'color': '#7F56D9',
-                  'actual': wb['wti_gap'], 'source': f'{wb["month"]:%b %Y} avg · World Bank',
-                  'second_text': 'Single source (monthly averages)',
-                  'prices': f'WTI {money(wti_month)} − Dubai {money(wb["dubai"])}', 'moved': 'WTI', 'held': ('Dubai', wb['dubai'])}]
     for c in rows:
         low, high = ranges[c['key']]
         c['status'] = ('Wider than usual' if c['actual'] > high
@@ -98,11 +82,11 @@ def comparisons(data: M.Data, week, expected: dict | None = None, r2: dict | Non
     return rows
 
 
-ONE_LINE = 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;'   # card rows never wrap, so all three cards line up
+ONE_LINE = 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;'   # card rows never wrap
 
 
 def _comparison_card(left, top, c) -> str:
-    """One comparison card; all three share this layout: name, actual, source, source note, model, usual + status."""
+    """The comparison card: name, actual, source, source note, model, usual + status."""
     chip_bg, chip_text, border = TONE[c['status']]
     model = '' if c['expected'] is None else (
         f'<div style="{ONE_LINE}font-size:12px;color:#344054;margin-top:2px">{c["model_label"]} <b>{money(c["expected"], True)}</b> '
@@ -143,20 +127,16 @@ def _div(left, top, style, inner) -> str:
 def price_map_html(data: M.Data, week, traffic: pd.Series | None = None, expected: dict | None = None,
                    r2: dict | None = None, selected: str | None = None, model_label: str = 'Model expects') -> str:
     """The map for one week, as an HTML string. `traffic`: what-if traffic (% vs normal) to draw instead of the week's;
-    `expected` / `r2`: the models' expected gaps and their out-of-fold R² (see comparisons)."""
+    `expected` / `r2`: the model's expected gap and its out-of-fold R² (see comparisons)."""
     week = pd.Timestamp(week)
     p = M.prices_for_week(data, week)
-    wb = p['wb']
     actual_traffic, tankers, normal = data.traffic.loc[week], data.tankers.loc[week], data.normal.loc[week]
     traffic = actual_traffic if traffic is None else traffic
     size_base = data.normal.loc[:'2025-12-31', data.chokepoints].mean()
 
     svg = [_land(),
-           _polyline(M.PRICE_ROUTES['Cape bypass'], 'stroke="#98A2B3" stroke-width="2.5" stroke-dasharray="6 6"'),
-           _polyline([M.PRICE_HUBS['Dubai']] + M.CHINA_ROUTE_PATH, 'stroke="#B45309" stroke-width="3" stroke-dasharray="9 6"')]
-    if wb is not None:
-        svg.append(_polyline(M.PRICE_ROUTES['Brent-Dubai'], f'stroke="#B45309" stroke-width="{_width(wb["gap"]):.1f}"'))
-    svg.append(_polyline(M.PRICE_ROUTES['Brent-WTI'], f'stroke="#1D4ED8" stroke-width="{_width(p["brent_wti"]):.1f}"'))
+           _polyline(M.CHINA_ROUTE_PATH, 'stroke="#B45309" stroke-width="3" stroke-dasharray="9 6"'),
+           _polyline(M.PRICE_ROUTES['Brent-WTI'], f'stroke="#1D4ED8" stroke-width="{_width(p["brent_wti"]):.1f}"')]
 
     divs = []
     for c in data.chokepoints:
@@ -177,7 +157,7 @@ def price_map_html(data: M.Data, week, traffic: pd.Series | None = None, expecte
             divs.append(_div(X(lon) + dx, Y(lat) + dy, f'white-space:nowrap;padding:3px 8px;border-radius:8px;font-size:12px;'
                              f'line-height:16px;background:{label_bg};border:1px solid {ring};color:{label_text}',
                              f'<b>{short}</b> {pct(traffic[c])}'))
-    for hub in ['WTI', 'Brent', 'Dubai']:
+    for hub in ['WTI', 'Brent']:
         lat, lon = M.PRICE_HUBS[hub]
         svg.append(f'<circle cx="{X(lon):.1f}" cy="{Y(lat):.1f}" r="6" fill="#FFFFFF" stroke="#101828" stroke-width="4"/>')
 
@@ -188,15 +168,7 @@ def price_map_html(data: M.Data, week, traffic: pd.Series | None = None, expecte
                      f'<div style="{price}">{money(p["wti"])}</div>'))
     divs.append(_div(388, 0, hub_style + '#101828', f'<div style="{label}#475467">Brent · North Sea</div>'
                      f'<div style="{price}">{money(p["brent"])}</div>'))
-    if wb is not None:
-        divs.append(_div(852, 140, hub_style + '#101828', f'<div style="{label}#475467">Dubai · Persian Gulf</div>'
-                         f'<div style="{price}">{money(wb["dubai"])} <span style="font-size:12px;font-weight:500;'
-                         f'color:#475467">{wb["month"]:%b} avg</span></div>'))
-    divs.append(_div(1106, 78, hub_style + '#B45309', f'<div style="{label}#93370D">China · buyer</div>'
-                     '<div style="font-size:13px;font-weight:600">Pays Dubai-linked prices</div>'
-                     '<div style="font-size:11px;color:#475467">no free Shanghai price</div>'))
-
-    for (left, top), c in zip([(246, 196), (504, 214), (336, 384)], comparisons(data, week, expected, r2, model_label)):
+    for (left, top), c in zip([(246, 196)], comparisons(data, week, expected, r2, model_label)):
         divs.append(_comparison_card(left, top, c))
 
     # land, routes and hub dots go in as one svg image: st.html strips inline <svg> but keeps a data-URI <img>
@@ -207,5 +179,5 @@ def price_map_html(data: M.Data, week, traffic: pd.Series | None = None, expecte
             f'<div style="position:relative;width:100%;min-width:1100px;max-width:{W}px;aspect-ratio:{W}/{H};margin:0 auto;'
             f'font-family:Inter,sans-serif;color:#101828">'
             f'<img src="{src}" style="position:absolute;left:0;top:0;width:100%;height:100%" '
-            f'alt="World map of regional oil prices, the routes between them and tanker traffic at chokepoints">'
+            f'alt="World map of Brent and WTI oil prices, the route between them and tanker traffic at chokepoints">'
             + ''.join(divs) + '</div></div>')

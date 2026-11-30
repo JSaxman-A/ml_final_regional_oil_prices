@@ -13,6 +13,6 @@ Used to build the README and requirements
 
 Checked on Nov 30, 2026:
 
-- **Notebooks:** `get_data`, `exploratory_analysis` and `modeling` were re-run top to bottom on a clean copy of the repo. All 80 code cells ran with no errors. The rebuilt `chokepoints_weekly`, `chokepoints_long`, `chokepoints_monthly` and `chokepoint_info` tables match the saved files, and the rebuilt `results/experiments_07.csv` matches the saved log to within 0.01 on every number.
+- **Notebooks:** `get_data`, `exploratory_analysis` and `modeling` were re-run top to bottom on a clean copy of the repo. All 68 code cells ran with no errors. The rebuilt `chokepoints_weekly`, `chokepoints_long` and `chokepoint_info` tables match the saved files, and the rebuilt `results/experiments_07.csv` matches the saved log to within 0.01 on every number.
 - **Dashboard:** `app/streamlit_app.py` was run with Streamlit's `AppTest`. It loads with no errors, shows all 26 strait sliders, and redraws with no errors after a slider is moved.
 - **Numbers:** the results quoted in the README were compared with `results/experiments_07.csv`.

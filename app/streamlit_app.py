@@ -25,7 +25,7 @@ st.logo(str(ASSETS / 'logo.svg'), size='large', icon_image=str(ASSETS / 'mark.sv
 
 # Design tokens (keep in sync with .streamlit/config.toml)
 C = {'text': '#101828', 'muted': '#667085', 'grid': '#EAECF0', 'gray': '#98A2B3',
-     'primary': '#1D4ED8', 'slow': '#B42318', 'busy': '#1D4ED8', 'amber': '#B45309', 'purple': '#7F56D9'}
+     'primary': '#1D4ED8', 'slow': '#B42318', 'busy': '#1D4ED8'}
 STALE_AFTER_DAYS = 21
 GAP = 'brent_wti_gap'
 HORMUZ = 'Strait of Hormuz'
@@ -35,7 +35,7 @@ HORMUZ_EVENT = 'Hormuz closure · Mar 2026'   # the first week its traffic was m
 EVENT_DATES = {HORMUZ_EVENT: '2026-03-06', 'Calm week · Jun 2025': '2025-06-06', 'Red Sea attacks · Feb 2024': '2024-02-16',
                'Kerch Strait shut · Aug 2023': '2023-08-18', 'Russia invades Ukraine · Mar 2022': '2022-03-04',
                'Ever Given blocks Suez · Mar 2021': '2021-03-26', 'COVID oil crash · Apr 2020': '2020-04-24'}
-# the what-if sliders: the four straits the models lean on most first, then roughly west to east
+# the what-if sliders: Hormuz and China's main route first, then roughly west to east
 SLIDER_ORDER = [HORMUZ, 'Malacca Strait', 'Bohai Strait', 'Makassar Strait', 'Bab el-Mandeb Strait', 'Suez Canal',
                 'Cape of Good Hope', 'Gibraltar Strait', 'Bosporus Strait', 'Kerch Strait', 'Dover Strait', 'Oresund Strait',
                 'Panama Canal', 'Yucatan Channel', 'Mona Passage', 'Windward Passage', 'Sunda Strait', 'Lombok Strait',
@@ -143,7 +143,7 @@ with st.sidebar:
     st.caption('Do shipping slowdowns show up in oil price gaps, and which chokepoints matter most?')
     st.divider()
     latest = weeks[-1].date()
-    st.caption(f'**Data:** IMF PortWatch (ship traffic), FRED / EIA (weekly Brent, WTI), World Bank (monthly Brent, WTI, Dubai). '
+    st.caption(f'**Data:** IMF PortWatch (ship traffic), FRED / EIA (daily Brent and WTI). '
                f'Latest full week ends {day(latest)}.')
     st.caption('**Methods:** the three notebooks in the project repository.')
     st.caption('Educational project for DS 6021. Not financial advice.')
@@ -184,14 +184,9 @@ if st.session_state.get('sliders_week') != week:
 traffic_whatif = pd.Series({c: float(st.session_state[f'tr-{c}']) for c in chokepoints})
 changed = traffic_whatif != traffic_last.clip(-100, 100).round()
 edited = int(changed.sum())
-# the Dubai forests learned from monthly traffic: use the card's month, with any strait the user moved replaced
-dubai_month = M.prices_for_week(data, week)['wb']
-traffic_month = (None if dubai_month is None else
-                 data.monthly.loc[dubai_month['month'], chokepoints].astype(float).where(~changed, traffic_whatif))
-expected = M.what_if(forests, traffic_whatif, traffic_month)                     # the model, with the sliders' traffic
+expected = M.what_if(forests, traffic_whatif)                                   # the model, with the sliders' traffic
 traffic_real = traffic_last.clip(-100, 100).round()
-month_real = None if dubai_month is None else data.monthly.loc[dubai_month['month'], chokepoints].astype(float)
-expected_real = M.what_if(forests, traffic_real, month_real)                      # the model, with the real traffic
+expected_real = M.what_if(forests, traffic_real)                                # the model, with the real traffic
 r2 = {gap: f['r2'] for gap, f in forests.items()}
 compare = PM.comparisons(data, week, expected, r2)
 # a scenario starts from what really happened and adds the model's estimate of the user's changes
@@ -204,7 +199,6 @@ for c in compare:
 # ---------------------------------------------------------------- 2. the map: prices, the routes between them, traffic
 usual = PM.usual_gaps(data)
 ranges = PM.normal_ranges(data)
-gaps = M.dubai_gaps(data)
 
 
 def week_story(when) -> str:
@@ -213,7 +207,7 @@ def week_story(when) -> str:
     slow = traffic_now[traffic_now < -15].sort_values()
     money = PM.money
     if edited:
-        return (f'What-if: you changed tanker traffic at {edited} strait{"s" * (edited != 1)}. The circles and each card’s '
+        return (f'What-if: you changed tanker traffic at {edited} strait{"s" * (edited != 1)}. The circles and the card’s '
                 f'scenario value show your settings; prices are still the actual prices for the week ending {day(when)}.')
     if when == EVENTS[PEAK]:
         return f'The widest Brent–WTI gap in the data: {money(gap)}, with Hormuz {abs(round(hormuz))}% below normal.'
@@ -246,8 +240,8 @@ def week_story(when) -> str:
 
 
 with st.container(border=True, key='card-map'):
-    st.markdown(f'**Regional oil prices, the routes between them, and tanker traffic** · :gray[week ending {day(week)}]')
-    st.caption('Each price sits where it is set; the line between two prices is the sea route that links them, and '
+    st.markdown(f'**Brent and WTI prices, the route between them, and tanker traffic** · :gray[week ending {day(week)}]')
+    st.caption('Each price sits where it is set; the line between them is the sea route that links them, and '
                'the card on it is their price gap. Hover a circle for its traffic.')
     st.pills('Jump to', list(EVENTS), key='event', on_change=jump_to_event, args=('event',), label_visibility='collapsed')
     # the map shows this week's traffic, with any strait the user moved shown at its what-if value
@@ -271,14 +265,12 @@ with st.container(border=True, key='card-map'):
             + '<span style="color:#475467">Bigger circles carry more tankers.</span></div>'
             '<div style="display:flex;flex-wrap:wrap;gap:6px 16px"><b>Routes:</b>'
             f'<span>{line("#1D4ED8", False)}Brent ↔ WTI, across the Atlantic</span>'
-            f'<span>{line("#B45309", False)}Brent ↔ Dubai, via Suez and the Red Sea</span>'
             f'<span>{line("#B45309", True)}China’s main oil route</span>'
-            f'<span>{line("#98A2B3", True)}Round Africa (when the Red Sea is avoided)</span>'
             '<span style="color:#475467">Thicker line = wider price gap. Routes are illustrative.</span></div></div>')
     st.select_slider('Week ending', options=weeks, key='week', format_func=day, on_change=on_week_slider)
 
 # ---------------------------------------------------------------- 3. what if a strait slows down? (sliders drive the forests)
-RULER = {'brent_wti': (-5, 45), 'brent_dubai': (-15, 45), 'wti_dubai': (-20, 20)}   # $ a barrel, each tile's ruler
+RULER = {'brent_wti': (-5, 45)}   # $ a barrel, the tile's ruler
 
 
 def scenario_tile(c: dict, edited: bool) -> str:
@@ -337,11 +329,11 @@ def scenario_tile(c: dict, edited: bool) -> str:
 with st.container(border=True, key='card-whatif'):
     head_col, button_col = st.columns([1.5, 1], vertical_alignment='top')
     head_col.markdown('**What if a strait slows down?**')
-    head_col.caption('Pick a world event, then move any strait’s tanker traffic to build a scenario. Each tile starts '
+    head_col.caption('Pick a world event, then move any strait’s tanker traffic to build a scenario. The tile starts '
                      'from what really happened that week and adds the model’s estimate of your changes, so the scenario '
                      'gap, its marker and the implied prices move as you drag; the real prices and gap stay underneath. '
-                     'Sliders start at last week’s traffic, the model’s input for this week. Models: small random forests '
-                     '(the modeling notebook, Part H).')
+                     'Sliders start at last week’s traffic, the model’s input for this week. Model: a small random forest '
+                     '(the modeling notebook, Part F).')
     b1, b2, b3 = button_col.columns(3)
     b1.button('All straits closed', on_click=set_sliders, args=(pd.Series(-100.0, index=chokepoints),), width='stretch')
     b2.button('Reset to the event', on_click=set_sliders, args=(traffic_last,), width='stretch')
@@ -355,16 +347,15 @@ with st.container(border=True, key='card-whatif'):
                   ' · '.join(moved[:4]) + (f' · and {len(moved) - 4} more' if len(moved) > 4 else ''))
     else:
         status = ('#F9FAFB', '#E4E7EC', 'Real traffic,', f'week ending {day(week)}. Move any slider below to build a scenario.')
-    warn = (f'{n_closed} straits closed at once never happened in the data, so the models are guessing.'
+    warn = (f'{n_closed} straits closed at once never happened in the data, so the model is guessing.'
             if n_closed >= 3 else '')
     st.html(f'<div style="display:flex;flex-wrap:wrap;gap:6px 12px;padding:12px 14px;border-radius:12px;background:{status[0]};'
             f'border:1px solid {status[1]};font-size:14px"><b>{status[2]}</b><span>{html.escape(status[3])}</span>'
             f'<span style="color:#B42318;font-weight:600">{warn}</span></div>')
     st.html('<div style="display:flex;flex-wrap:wrap;gap:12px">' + ''.join(scenario_tile(c, edited) for c in compare) + '</div>')
-    st.caption('Under each slider: what closing that strait (−100%) would add to each gap in your scenario, in the tiles’ '
-               'colors: :blue[Brent − WTI] · :orange[Brent − Dubai] · :violet[WTI − Dubai]. \\$0.00 means the models '
-               'learned no effect for it. Brent − WTI uses all 26 straits; the Dubai gaps use China’s 8 routes.')
-    effects = M.closing_effects(forests, traffic_whatif, traffic_month)
+    st.caption('Under each slider: what closing that strait (−100%) would add to the Brent − WTI gap in your scenario. '
+               '\\$0.00 means the model learned no effect for it.')
+    effects = M.closing_effects(forests, traffic_whatif)
     md_money = lambda x: '\\$0.00' if abs(x) < 0.005 else ('+' if x > 0 else '−') + f'\\${abs(x):.2f}'
     columns = st.columns(4)
     for i, name in enumerate(SLIDER_ORDER):
@@ -372,18 +363,16 @@ with st.container(border=True, key='card-whatif'):
             st.slider(name, -100, 100, key=f'tr-{name}', format='%d%%')
             e = effects.loc[name]
             st.caption('Already closed' if traffic_whatif[name] <= -100 else
-                       f'Closing it: :blue[{md_money(e["brent_wti"])}] · :orange[{md_money(e["brent_dubai_wb"])}] · '
-                       f':violet[{md_money(e["wti_dubai_wb"])}]')
+                       f'Closing it: :blue[{md_money(e["brent_wti"])}]')
 
-# ---------------------------------------------------------------- 4. our model vs the actual gap, for any of the three
-GAP_LABELS = {'brent_wti': 'Brent − WTI', 'brent_dubai_wb': 'Brent − Dubai', 'wti_dubai_wb': 'WTI − Dubai'}
-GAP_COLORS = {'brent_wti': C['primary'], 'brent_dubai_wb': C['amber'], 'wti_dubai_wb': C['purple']}
+# ---------------------------------------------------------------- 4. our model vs the actual gap
+GAP_LABELS = {'brent_wti': 'Brent − WTI'}
+GAP_COLORS = {'brent_wti': C['primary']}
 with st.container(border=True, key='card-model'):
     st.markdown('**Our model vs the actual gap**')
     st.caption('Each point is predicted by a forest that never saw that period’s quarter, so this is how well chokepoint '
                'traffic predicts the gap on unseen data.')
-    choice = st.segmented_control('Gap', list(GAP_LABELS), format_func=GAP_LABELS.get, default='brent_wti',
-                                     required=True, key='model_gap', label_visibility='collapsed')
+    choice = 'brent_wti'
     f = forests[choice]
     m1, m2, m3 = st.columns([1, 1, 2])
     m1.metric('R² on unseen data', PM.r2_text(f['r2']), help='1 = perfect, 0 = no better than always guessing the average.')
@@ -391,12 +380,12 @@ with st.container(border=True, key='card-model'):
               delta_color='off', delta_arrow='off')
     verdict = ('Traffic explains a good part of this gap.' if f['r2'] >= 0.5 else
                'Traffic explains part of this gap.' if f['r2'] >= 0.2 else 'Traffic does no better than guessing the average.')
-    freq = 'weekly, last week’s traffic at all 26 straits' if choice == 'brent_wti' else 'monthly, traffic at China’s 8 routes'
+    freq = 'weekly, last week’s traffic at all 26 straits'
     good = f['r2'] >= 0.2
     m3.html(f'<div style="padding:12px 14px;border-radius:12px;border:1px solid {"#ABEFC6" if good else "#E4E7EC"};'
             f'background:{"#ECFDF3" if good else "#F9FAFB"}"><div style="font-size:15px;font-weight:600">{verdict}</div>'
             f'<div style="font-size:13px;color:#475467">Random forest (60 trees, depth ≤ 4), {freq} · '
-            f'{len(f["actual"])} {"weeks" if choice == "brent_wti" else "months"}</div></div>')
+            f'{len(f["actual"])} weeks</div></div>')
     fit = go.Figure()
     fit.add_vrect(x0=weekly.index[shut].min(), x1=weekly.index[shut].max(), fillcolor='#FEF3F2', line_width=0,
                   layer='below', annotation_text='Hormuz closed', annotation_position='top left',
@@ -412,18 +401,9 @@ with st.container(border=True, key='card-model'):
                       yaxis=dict(tickformat='$,.0f', gridcolor=C['grid']))
     st.plotly_chart(fit, config={'displayModeBar': False})
 
-    # model vs reality at each world event: the actual gap and the out-of-fold prediction for the event's week (or month)
-    rows = []
-    for label, when in EVENTS.items():
-        if choice == 'brent_wti':
-            at, period = when, f'week ending {day(when)}'
-        else:
-            source = M.prices_for_week(data, when)['wb']
-            if source is None:
-                continue
-            at, period = source['month'], f'{source["month"]:%b %Y} average'
-        rows.append({'name': label.split(' · ')[0], 'period': period, 'actual': f['actual'][at], 'pred': f['oof'][at],
-                     'chosen': when == week})
+    # model vs reality at each world event: the actual gap and the out-of-fold prediction for the event's week
+    rows = [{'name': label.split(' · ')[0], 'period': f'week ending {day(when)}', 'actual': f['actual'][when],
+             'pred': f['oof'][when], 'chosen': when == week} for label, when in EVENTS.items()]
     st.markdown(f'**Model vs reality at each world event** · :gray[{GAP_LABELS[choice]}]')
     st.caption('Filled dot: the actual gap. Open dot: what the model predicted without ever seeing that period. The line '
                'is the miss, red when it is more than \\$5. These honest test predictions can differ from the what-if '
@@ -457,20 +437,16 @@ with st.container(border=True, key='card-model'):
                                         ticktext=[f'<b>{r["name"]}</b>' if r['chosen'] else r['name'] for r in rows]))
     st.plotly_chart(events_fig, config={'displayModeBar': False})
 
-# ---------------------------------------------------------------- 3. the gaps over time (click to pick a week) and the ranking
+# ---------------------------------------------------------------- 5. the gap over time (click to pick a week) and the ranking
 chart_col, rank_col = st.columns([3, 2])
 with chart_col, st.container(border=True, key='card-gaps', height='stretch'):
-    st.markdown('**The gaps over time** · :gray[click a point to pick that week]')
+    st.markdown('**The gap over time** · :gray[click a point to pick that week]')
     timeline = go.Figure()
     timeline.add_vrect(x0=weekly.index[shut].min(), x1=weekly.index[shut].max(), fillcolor='#FEF3F2', line_width=0,
                        layer='below', annotation_text='Hormuz closed', annotation_position='top left',
                        annotation_font=dict(size=11, color=C['slow']))
     timeline.add_scatter(x=weekly.index, y=weekly[GAP], name='Brent − WTI (weekly)', line=dict(color=C['primary'], width=1.8),
                          hovertemplate='Week ending %{x|%b %d, %Y}: $%{y:.2f}<extra>Brent − WTI</extra>')
-    timeline.add_scatter(x=gaps.index, y=gaps['brent_dubai_wb'], name='Brent − Dubai, World Bank', line=dict(color=C['amber'], width=2),
-                         hovertemplate='%{x|%b %Y}: $%{y:.2f}<extra>Brent − Dubai (WB)</extra>')
-    timeline.add_scatter(x=gaps.index, y=gaps['wti_dubai_wb'], name='WTI − Dubai, World Bank',
-                         line=dict(color=C['purple'], width=1.8, dash='dash'), hovertemplate='%{x|%b %Y}: $%{y:.2f}<extra>WTI − Dubai (WB)</extra>')
     timeline.add_vline(x=week, line_color=C['text'], line_width=1.5)
     timeline.add_hline(y=0, line_color=C['gray'], line_width=1)
     timeline.update_layout(height=320, margin=dict(l=0, r=0, t=10, b=0), dragmode=False, hovermode='closest',
@@ -478,11 +454,10 @@ with chart_col, st.container(border=True, key='card-gaps', height='stretch'):
                            yaxis=dict(tickformat='$,.0f', gridcolor=C['grid']), xaxis=dict(showgrid=False))
     st.plotly_chart(timeline, key='timeline', on_select=on_timeline_click, selection_mode='points',
                     config={'displayModeBar': False})
-    st.caption('Brent − WTI is weekly (EIA daily prices). The Dubai gaps are monthly averages from the World Bank, '
-               'the only free source for Dubai.')
+    st.caption('Brent − WTI, weekly average of daily prices (EIA, via FRED).')
 
 with rank_col, st.container(border=True, key='card-rank', height='stretch'):
-    st.markdown('**Which chokepoints move a gap?**')
+    st.markdown('**Which chokepoints move the gap?**')
     st.caption(f'How much worse the random forest predicts the Brent–WTI gap when one chokepoint’s traffic is shuffled '
                f'($ a barrel). Top 5 of {len(chokepoints)}.')
     top5 = importance['permutation_rmse'].head(5)
@@ -495,7 +470,7 @@ with rank_col, st.container(border=True, key='card-rank', height='stretch'):
     st.caption(f'Lasso keeps {top} in {importance.loc[top, "lasso_kept_pct"]:.0f}% of 300 resamples of quarters. '
                'Details in “Which chokepoints matter?” below.')
 
-# ---------------------------------------------------------------- 4. details for one chokepoint
+# ---------------------------------------------------------------- 6. details for one chokepoint
 with st.container(border=True, key='card-detail'):
     pick_col, chart_col2 = st.columns([1, 2.2])
     with pick_col:
@@ -516,18 +491,13 @@ with st.container(border=True, key='card-detail'):
         st.markdown(f'Week ending {day(week)}: **{pct(traffic_now[chokepoint])}** vs normal '
                     f'({M.status_of(traffic_now[chokepoint]).lower()}), {data.tankers.loc[week, chokepoint]:.0f} tankers.')
         st.caption(f'Lasso kept it in **{imp["lasso_kept_pct"]:.0f}%** of 300 resamples; correlation with the '
-                   f'Brent–WTI gap {imp["corr_with_gap"]:+.2f}. The rank and these numbers are for Brent–WTI, '
-                   'the weekly gap.')
+                   f'Brent–WTI gap {imp["corr_with_gap"]:+.2f}.')
     with chart_col2:
         detail = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.08, row_heights=[0.5, 0.5])
         detail.add_scatter(x=data.traffic.index, y=data.traffic[chokepoint], name='Traffic vs normal (%)', showlegend=False,
                            line=dict(color=C['slow'], width=1.5), row=1, col=1, hovertemplate='%{y:+.0f}%')
         detail.add_scatter(x=weekly.index, y=weekly[GAP], name='Brent − WTI (weekly)', line=dict(color=C['primary'], width=1.5),
                            row=2, col=1, hovertemplate='$%{y:.2f}')
-        detail.add_scatter(x=gaps.index, y=gaps['brent_dubai_wb'], name='Brent − Dubai, World Bank',
-                           line=dict(color=C['amber'], width=1.5), row=2, col=1, hovertemplate='$%{y:.2f}')
-        detail.add_scatter(x=gaps.index, y=gaps['wti_dubai_wb'], name='WTI − Dubai, World Bank',
-                           line=dict(color=C['purple'], width=1.4, dash='dash'), row=2, col=1, hovertemplate='$%{y:.2f}')
         detail.add_vline(x=week, line_dash='dot', line_color=C['muted'])
         detail.add_hline(y=0, line_color=C['gray'], line_width=1, row=1, col=1)
         detail.add_hline(y=0, line_color=C['gray'], line_width=1, row=2, col=1)
@@ -537,7 +507,7 @@ with st.container(border=True, key='card-detail'):
                              legend=dict(orientation='h', yanchor='top', y=-0.12, x=0, font=dict(size=11)))
         st.plotly_chart(detail, config={'displayModeBar': False})
 
-# ---------------------------------------------------------------- 6. four tabs, named as questions
+# ---------------------------------------------------------------- 7. three tabs, named as questions
 tabs_card = st.container(border=True, key='card-tabs')
 matter_tab, china_tab, how_tab = tabs_card.tabs(['Which chokepoints matter?', 'What about China?', 'How do we know?'])
 model_tab = method_tab = how_tab   # model results first, then method and data, in the same tab
@@ -618,28 +588,8 @@ with model_tab:
                    'answers our question, whether slowdowns show up in the gap; it isn’t the best way to forecast it.')
 
 with china_tab:
-    st.markdown('**China and the Brent–Dubai gap.** China buys most of its crude at prices linked to Dubai, so for China '
-                'the gap that matters is Brent minus Dubai. Free Dubai prices are monthly; we use the World Bank’s.')
-    c1, c2 = st.columns([1.15, 1])
-    monthly = data.monthly
-    c1.markdown('**Brent minus Dubai, monthly (World Bank prices)**')
-    dubai = go.Figure()
-    dubai.add_scatter(x=monthly.index, y=monthly['brent_dubai_gap_wb'], name='World Bank prices',
-                      line=dict(color=C['amber'], width=2), hovertemplate='$%{y:.2f}')
-    dubai.add_hline(y=0, line_color=C['muted'], line_width=1)
-    dubai.update_layout(height=320, margin=dict(l=0, r=0, t=30, b=0), hovermode='x unified',
-                        legend=dict(orientation='h', yanchor='bottom', y=1.0, xanchor='right', x=1),
-                        yaxis=dict(tickprefix='$', gridcolor=C['grid']))
-    c1.plotly_chart(dubai, config={'displayModeBar': False})
-    china_log = log[log['Part'].str.startswith('F:')]
-    china_table = china_log.pivot(index='Model', columns='Gap', values='Out-of-fold R2')
-    china_table = china_table.rename(columns={'Brent-Dubai (World Bank)': 'R²'})[['R²']].sort_values('R²', ascending=False)
-    china_table.index = china_table.index.str.replace(', China routes', '').str.replace(' (average gap)', '')
-    c2.markdown('**Can China’s routes explain it?** (R² on unseen quarters)')
-    c2.dataframe(china_table, column_config={c: st.column_config.NumberColumn(format='%.2f') for c in china_table.columns})
-    models_only = china_table.drop(index='Baseline')
-    c2.caption(f'Traffic on China’s routes, really Hormuz, explains the gap well (R² up to '
-               f'{models_only["R²"].max():.2f}), but it rests on one event: the 2026 closure.')
+    st.markdown('**China’s oil routes.** China is the world’s largest crude importer, and much of its oil comes '
+                'through Hormuz, then Malacca (or Lombok, Makassar and Sunda), then the Taiwan or Luzon straits and Bohai.')
     st.markdown(f'**China’s route chokepoints, week ending {day(week)}**')
     china_names = [c for c in chokepoints if info.loc[c, 'china_oil_route'] == 'Yes']
     china_now = traffic_now[china_names].sort_values()
@@ -668,7 +618,7 @@ than doubled. Other slowdowns, including the 2024 Red Sea crisis, left the gap u
 - **Ship traffic:** daily tanker counts at 28 chokepoints from IMF PortWatch (satellite ship-tracking), 2019 to now. We
   use the 26 with at least 10 tankers a week.
 - **Traffic vs normal:** each week's tankers compared with that chokepoint's average over the previous 52 weeks, in %.
-- **Price gap:** weekly average of daily Brent minus WTI (FRED / EIA). Monthly Brent − Dubai and WTI − Dubai from the World Bank.
+- **Price gap:** weekly average of daily Brent minus WTI (EIA spot prices, from FRED).
 
 **The models.** Each week's gap is predicted from **last week's** traffic at the 26 chokepoints, with a random forest,
 a decision tree and Lasso. As in our Lab 8, weeks are split so that whole quarters stay together: neighboring weeks are
@@ -677,12 +627,11 @@ too similar to put on both sides of a split. Details and all experiments: `noteb
 **Limitations**
 - The result rests on one event (the 2026 Hormuz closure, {int((weekly[HORMUZ] < -50).sum())} weeks).
 - Traffic flags a crisis but not its size: the gap also depends on U.S. exports, inventories and sanctions.
-- Dubai prices are only free as monthly averages, and Oman prices aren't freely available.
 - The China route line on the map is illustrative, not a tracked shipping lane.
 - Educational project, not financial advice.
 
-**Sources.** IMF PortWatch (portwatch.imf.org); FRED series `DCOILBRENTEU`, `DCOILWTICO`; World Bank Pink
-Sheet (Brent, WTI, Dubai). Column definitions: `docs/DATA_DICTIONARY.md`.
+**Sources.** IMF PortWatch (portwatch.imf.org); FRED series `DCOILBRENTEU`, `DCOILWTICO`.
+Column definitions: `docs/DATA_DICTIONARY.md`.
 """)
     export = weekly[[GAP]].join(oof).join(data.traffic.add_suffix(' (traffic vs normal %)'))
     st.download_button('Download the weekly data and predictions (CSV)', export.to_csv().encode(),
