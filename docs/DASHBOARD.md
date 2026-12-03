@@ -40,7 +40,8 @@ streamlit run app/streamlit_app.py
 ├──────────────────────────────────────────────┴───────────────────────────┤
 │ 7 ONE CHOKEPOINT: picker, verdict badge, its traffic and the gap          │
 ├──────────────────────────────────────────────────────────────────────────┤
-│ 8 TABS: Which chokepoints matter? · What about China? · How do we know?   │
+│ 8 TABS: Which chokepoints matter? · Is the gap unusually wide? ·          │
+│   Do chokepoints move together? · What about China? · How do we know?     │
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -75,7 +76,7 @@ None of the guides says where a time slider should go or when to use tabs. Putti
 | 9 | **The gap over time** | `st.plotly_chart` (click to pick a week) | Brent − WTI, weekly |
 | 10 | **Which chokepoints move the gap?** | `st.html` bars | Top 5 by permutation importance of the selected random forest (Part C) |
 | 11 | **One chokepoint** | `st.selectbox`, `st.badge`, `st.plotly_chart` | Verdict badge, its traffic over time above the gap |
-| 12 | **Tabs** | bar charts, tables, markdown | Which chokepoints matter (Part C), China's routes (this week's traffic on each), how we know (out-of-fold results, all 19 candidates, the last-week's-gap benchmark, method, limitations, sources, CSV download) |
+| 12 | **Tabs** | bar charts, tables, markdown, `st.selectbox`, 2 × `st.slider` | Which chokepoints matter (Part C); is the gap unusually wide (Part B: pick a classifier and a probability threshold; accuracy, wide weeks caught, false alarms, log loss, a confusion matrix, each week's predicted chance, all 7 candidates); do chokepoints move together (Parts D and E: PCA variance explained, k-means with a slider for k, silhouette score, cluster members, and how well the cluster averages predict the gap); China's routes (this week's traffic on each), how we know (out-of-fold results, all 19 candidates, the last-week's-gap benchmark, method, limitations, sources, CSV download) |
 
 ## Production concerns
 

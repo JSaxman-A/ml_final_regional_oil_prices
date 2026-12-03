@@ -73,7 +73,7 @@ Every column is explained in [docs/DATA_DICTIONARY.md](docs/DATA_DICTIONARY.md).
 
 - **The Strait of Hormuz dominates.** When its tanker traffic collapsed in 2026 (−92% on average from March), the Brent–WTI gap averaged \$10.66 a barrel, vs \$4.06 before, and peaked at \$30.56.
 - **Not every slowdown matters.** In 2024 tankers left the Red Sea (Bab el-Mandeb −61%, Suez −53% at worst) for the Cape of Good Hope, but the Brent–WTI gap didn't widen (\$3.94 vs \$4.10 in 2020–2023).
-- **Without 2026 the links are weak.** Hormuz's correlation with the gap drops from −0.54 to −0.21, and no other chokepoint goes beyond ±0.23.
+- **Without 2026 the links are weak.** Hormuz's correlation with the gap drops from −0.54 to −0.21, and no other chokepoint goes beyond ±0.31.
 - **China's routes rerouted rather than stopped.** After Hormuz closed, Malacca and Bohai lost about 10% of their tankers, while Luzon and Makassar got busier.
 
 `notebooks/modeling.ipynb`: weeks are split into fitting, validation and test sets that keep whole quarters together, as Lab 8 kept each person's data together. We choose models on validation, test once, then repeat with each of the 5 parts as the test set.
@@ -101,7 +101,9 @@ A world map of Brent and WTI, the gap between them, and tanker traffic at the 26
 - **Price map:** WTI and Brent where they are priced, joined by the sea route between them, with China's main oil route drawn in. A card gives the Brent − WTI gap: the actual value, what the model expects, and whether it is in its normal range. Each chokepoint is colored by how far its tanker traffic is from normal. Jump to a world event (from the 2020 COVID oil crash to the 2026 Hormuz closure) or drag the week slider.
 - **What if a strait slows down?** A slider for every strait. The map and the model's prediction update, and each slider shows what closing that strait would do to the gap.
 - **Our model vs the actual gap:** the model's predictions on weeks it never saw, against the actual gap.
-- **Below:** the gap over time (click to pick a week), the chokepoints that move it most, any one chokepoint's history, and tabs on which chokepoints matter, China's routes and how we know.
+- **Below:** the gap over time (click to pick a week), the chokepoints that move it most, any one chokepoint's history, and tabs on which chokepoints matter, whether traffic can flag an unusually wide gap (classification), whether chokepoints move together (PCA and k-means), China's routes and how we know.
+
+Dashboard code is AI generated. See [docs/AI_USAGE.md](docs/AI_USAGE.md).
 
 The plan and components are in [docs/DASHBOARD.md](docs/DASHBOARD.md). To deploy on Streamlit Community Cloud, point it at `app/streamlit_app.py`; it installs `app/requirements.txt`.
 

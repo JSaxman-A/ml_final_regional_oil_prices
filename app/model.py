@@ -10,14 +10,17 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from sklearn.base import clone
-from sklearn.dummy import DummyRegressor
-from sklearn.ensemble import RandomForestRegressor
+from sklearn.cluster import KMeans
+from sklearn.decomposition import PCA
+from sklearn.dummy import DummyClassifier, DummyRegressor
+from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
 from sklearn.inspection import permutation_importance
-from sklearn.linear_model import Lasso
+from sklearn.linear_model import Lasso, LinearRegression, LogisticRegression
+from sklearn.metrics import log_loss, silhouette_score
 from sklearn.model_selection import StratifiedGroupKFold
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
-from sklearn.tree import DecisionTreeRegressor
+from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / 'data' / 'processed'
@@ -202,3 +205,68 @@ def closing_effects(forests: dict, traffic: pd.Series) -> pd.DataFrame:
         pred = pd.Series(f['model'].predict(rows[f['cols']]), index=rows.index)
         out[gap] = (pred - pred['now']).drop('now')
     return pd.DataFrame(out)
+
+
+# ---------------------------------------------------------------- is the gap unusually wide? (the modeling notebook, Part B)
+def make_classifiers() -> dict:
+    return {
+        'Baseline (class frequencies)': DummyClassifier(strategy='prior'),
+        'Random forest': RandomForestClassifier(n_estimators=500, min_samples_leaf=2, random_state=SEED, n_jobs=-1),
+        'Logistic L2 C=1': Pipeline(steps=[('preprocess', StandardScaler()),
+                                           ('model', LogisticRegression(l1_ratio=0, C=1.0, max_iter=5000))]),
+        'Tree depth=3': DecisionTreeClassifier(max_depth=3, min_samples_leaf=5, random_state=SEED),
+    }
+
+
+def wide_gap_probabilities(weekly: pd.DataFrame, chokepoints: list) -> pd.DataFrame:
+    """Each week's chance of a wide gap, from classifiers that never saw that week's quarter."""
+    X, y = weekly[chokepoints], weekly['gap_is_wide']
+    models = make_classifiers()
+    prob = pd.DataFrame(index=weekly.index, columns=list(models), dtype=float)
+    for train_rows, held_out_rows in quarter_parts(weekly, chokepoints):
+        for name, model in models.items():
+            fitted = clone(model).fit(X.iloc[train_rows], y.iloc[train_rows])
+            prob.iloc[held_out_rows, prob.columns.get_loc(name)] = fitted.predict_proba(X.iloc[held_out_rows])[:, 1]
+    return prob
+
+
+def alarm_scores(is_wide: pd.Series, prob: pd.Series, threshold: float = 0.5) -> dict:
+    """What happens when every week with a probability above the threshold is flagged as wide."""
+    flagged, wide = prob > threshold, is_wide == 1
+    tp, fp = int((flagged & wide).sum()), int((flagged & ~wide).sum())
+    fn, tn = int((~flagged & wide).sum()), int((~flagged & ~wide).sum())
+    return {'tp': tp, 'fp': fp, 'fn': fn, 'tn': tn, 'accuracy': (tp + tn) / len(wide), 'recall': tp / max(tp + fn, 1),
+            'log_loss': float(log_loss(is_wide, prob, labels=[0, 1]))}   # log loss does not depend on the threshold
+
+
+# ---------------------------------------------------------------- do chokepoints move together? (the modeling notebook, Parts D and E)
+def pca_summary(weekly: pd.DataFrame, chokepoints: list) -> dict:
+    """PCA on the 26 standardized chokepoint columns."""
+    Z = StandardScaler().fit_transform(weekly[chokepoints])
+    pca = PCA().fit(Z)
+    share = pca.explained_variance_ratio_ * 100
+    names = ['PC1', 'PC2', 'PC3']
+    component_scores = pd.DataFrame(pca.transform(Z)[:, :3], index=weekly.index, columns=names)
+    return {'share': share, 'cumulative': np.cumsum(share), 'n_for_80': int((np.cumsum(share) < 80).sum() + 1),
+            'loadings': pd.DataFrame(pca.components_[:3].T, index=chokepoints, columns=names),
+            'corr_with_gap': component_scores.corrwith(weekly['brent_wti_gap'])}
+
+
+def chokepoint_clusters(weekly: pd.DataFrame, chokepoints: list, ks=range(2, 9)) -> dict:
+    """k-means on the chokepoints, for each k: every chokepoint is one point, described by its standardized weekly traffic.
+    Also scores the cluster averages as predictors of the gap (OLS, out-of-fold by quarter)."""
+    X, y = weekly[chokepoints], weekly['brent_wti_gap']
+    points = pd.DataFrame(StandardScaler().fit_transform(X), index=weekly.index, columns=chokepoints).T
+    out = {}
+    for k in ks:
+        kmeans = KMeans(n_clusters=k, n_init=50, random_state=SEED).fit(points)
+        cluster_of = pd.Series(kmeans.labels_, index=chokepoints, name='cluster')
+        traffic = X.T.groupby(cluster_of).mean().T     # each cluster's average traffic vs normal, per week
+        pred = pd.Series(index=weekly.index, dtype=float)
+        for train_rows, held_out_rows in quarter_parts(weekly, chokepoints):
+            ols = Pipeline(steps=[('preprocess', StandardScaler()), ('model', LinearRegression())])
+            ols.fit(traffic.iloc[train_rows], y.iloc[train_rows])
+            pred.iloc[held_out_rows] = ols.predict(traffic.iloc[held_out_rows])
+        out[k] = {'cluster_of': cluster_of, 'traffic': traffic, 'inertia': float(kmeans.inertia_),
+                  'silhouette': float(silhouette_score(points, kmeans.labels_)), 'r2': score(y, pred)['r2']}
+    return out

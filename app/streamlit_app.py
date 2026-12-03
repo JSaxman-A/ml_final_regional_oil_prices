@@ -59,6 +59,11 @@ def pct(x: float) -> str:
     return '0%' if round(x) == 0 else f'{x:+.0f}%'
 
 
+def short(name: str) -> str:
+    """Strait of Hormuz -> Hormuz, Malacca Strait -> Malacca (canals, capes and passages keep their full name)."""
+    return name.replace('Strait of ', '').replace(' Strait', '')
+
+
 def usd(x: float) -> str:
     """Dollar amount for markdown text (an unescaped pair of $ would render as LaTeX)."""
     return f'\\${x:,.2f}'
@@ -76,12 +81,15 @@ def load(version: tuple) -> M.Data:
     return M.load_data()
 
 
-@st.cache_resource(show_spinner='Fitting the models and ranking the chokepoints (first load only, about 15 seconds)…')
+@st.cache_resource(show_spinner='Fitting the models and ranking the chokepoints (first load only, about 20 seconds)…')
 def compute(version: tuple) -> dict:
     d = load(version)
     return {'oof': M.out_of_fold(d.weekly, d.chokepoints),
             'importance': M.importance_table(d.weekly, d.chokepoints),
-            'forests': M.gap_forests(d)}
+            'forests': M.gap_forests(d),
+            'wide_prob': M.wide_gap_probabilities(d.weekly, d.chokepoints),
+            'pca': M.pca_summary(d.weekly, d.chokepoints),
+            'clusters': M.chokepoint_clusters(d.weekly, d.chokepoints)}
 
 
 try:
@@ -150,6 +158,7 @@ with st.sidebar:
 
 results = compute(version)
 oof, importance, forests = results['oof'], results['importance'], results['forests']
+wide_prob, pca, clusters = results['wide_prob'], results['pca'], results['clusters']
 
 # ---------------------------------------------------------------- 1. the answer, first
 closed = weekly[HORMUZ] < -50          # last week's Hormuz traffic more than half below normal (the model table's rows)
@@ -507,9 +516,11 @@ with st.container(border=True, key='card-detail'):
                              legend=dict(orientation='h', yanchor='top', y=-0.12, x=0, font=dict(size=11)))
         st.plotly_chart(detail, config={'displayModeBar': False})
 
-# ---------------------------------------------------------------- 7. three tabs, named as questions
+# ---------------------------------------------------------------- 7. five tabs, named as questions
 tabs_card = st.container(border=True, key='card-tabs')
-matter_tab, china_tab, how_tab = tabs_card.tabs(['Which chokepoints matter?', 'What about China?', 'How do we know?'])
+matter_tab, wide_tab, together_tab, china_tab, how_tab = tabs_card.tabs([
+    'Which chokepoints matter?', 'Is the gap unusually wide?', 'Do chokepoints move together?', 'What about China?',
+    'How do we know?'])
 model_tab = method_tab = how_tab   # model results first, then method and data, in the same tab
 log = data.experiments
 
@@ -542,6 +553,111 @@ with matter_tab:
         'Random forest RMSE': st.column_config.NumberColumn(format='$%.2f'),
         'Lasso RMSE': st.column_config.NumberColumn(format='$%.2f')})
     st.caption('Without Hormuz, Lasso is no better than predicting the average gap every week (the last row).')
+
+with wide_tab:   # classification (the modeling notebook, Part B)
+    is_wide = weekly['gap_is_wide']
+    st.markdown(f'**Can tanker traffic warn of an unusually wide gap?** A week is “wide” when the gap is above '
+                f'{usd(weekly.loc[is_wide == 0, GAP].max())}, the 75th percentile of 2019–2025: {int(is_wide.sum())} of '
+                f'{len(weekly)} weeks. Each week’s probability comes from a classifier that never saw that week’s quarter.')
+    pick_col, slide_col = st.columns([1, 2])
+    classifier = pick_col.selectbox('Classifier', [name for name in wide_prob.columns if not name.startswith('Baseline')],
+                                    key='classifier', help='The notebook selected the random forest on validation log loss.')
+    threshold = slide_col.slider('Flag a week as wide when its probability is above', 0.10, 0.90, 0.50, 0.05,
+                                 key='wide_threshold')
+    alarm = M.alarm_scores(is_wide, wide_prob[classifier], threshold)
+    never = M.alarm_scores(is_wide, wide_prob['Baseline (class frequencies)'])   # the baseline never flags a week
+    cols = st.columns(4)
+    cols[0].metric('Accuracy', f'{alarm["accuracy"]:.0%}', f'baseline {never["accuracy"]:.0%}', delta_color='off',
+                   delta_arrow='off', border=True)
+    cols[1].metric('Wide weeks caught', f'{alarm["recall"]:.0%}', f'{alarm["tp"]} of {alarm["tp"] + alarm["fn"]}',
+                   delta_color='off', delta_arrow='off', border=True)
+    cols[2].metric('False alarms', f'{alarm["fp"]}', f'of {alarm["fp"] + alarm["tn"]} normal weeks', delta_color='off',
+                   delta_arrow='off', border=True)
+    cols[3].metric('Log loss', f'{alarm["log_loss"]:.3f}', f'baseline {never["log_loss"]:.3f}', delta_color='off',
+                   delta_arrow='off', border=True)
+    a, b = st.columns([1, 2])
+    counts = [[alarm['tn'], alarm['fp']], [alarm['fn'], alarm['tp']]]
+    matrix = go.Figure(go.Heatmap(z=counts, x=['Predicted normal', 'Predicted wide'], y=['Actually normal', 'Actually wide'],
+                                  text=counts, texttemplate='%{text}', textfont=dict(size=18), showscale=False,
+                                  colorscale=[[0, '#EFF4FF'], [1, C['primary']]], hoverinfo='skip'))
+    matrix.update_layout(height=300, margin=dict(l=0, r=10, t=30, b=0), yaxis=dict(autorange='reversed'),
+                         title=dict(text='Weeks by what was predicted and what happened', font=dict(size=14)))
+    a.plotly_chart(matrix, config={'displayModeBar': False})
+    chance = go.Figure()
+    chance.add_scatter(x=wide_prob.index, y=wide_prob[classifier], name='Predicted chance of a wide gap',
+                       line=dict(color=C['primary'], width=1.5), hovertemplate='%{y:.0%}')
+    chance.add_scatter(x=wide_prob.index[is_wide == 1], y=wide_prob.loc[is_wide == 1, classifier], mode='markers',
+                       name='Weeks that were wide', marker=dict(color=C['slow'], size=5), hovertemplate='%{y:.0%}')
+    chance.add_hline(y=threshold, line_dash='dash', line_color=C['text'], line_width=1)
+    chance.update_layout(height=300, margin=dict(l=0, r=0, t=30, b=0), hovermode='x unified',
+                         title=dict(text='Predicted chance each week; dots above the dashed line were caught', font=dict(size=14)),
+                         legend=dict(orientation='h', yanchor='top', y=-0.12, x=0, font=dict(size=11)),
+                         yaxis=dict(tickformat='.0%', range=[0, 1], gridcolor=C['grid']))
+    b.plotly_chart(chance, config={'displayModeBar': False})
+    st.caption(f'**A weak alarm.** Many wide weeks had nothing to do with shipping: 2022 alone had '
+               f'{int(is_wide.loc["2022"].sum())}. Lowering the threshold catches more wide weeks but raises more false alarms.')
+    st.markdown('**All 7 candidates from the modeling notebook** (chosen on validation log loss; lower is better)')
+    st.dataframe(log[log['Part'] == 'B: classification (validation)']
+                 [['Model', 'Validation accuracy', 'Validation macro F1', 'Validation log loss']]
+                 .assign(**{'Validation accuracy': lambda t: t['Validation accuracy'] * 100})
+                 .sort_values('Validation log loss').set_index('Model'),
+                 column_config={'Validation accuracy': st.column_config.NumberColumn(format='%.0f%%'),
+                                'Validation macro F1': st.column_config.NumberColumn(format='%.2f'),
+                                'Validation log loss': st.column_config.NumberColumn(format='%.3f')})
+
+with together_tab:   # unsupervised learning (the modeling notebook, Parts D and E)
+    st.markdown('**Do chokepoints slow down together?** If they did, a few shared patterns could stand in for all '
+                f'{len(chokepoints)}. They mostly don’t: each chokepoint moves on its own.')
+    pca_col, kmeans_col = st.columns(2)
+    with pca_col:
+        st.markdown('**PCA** · shared patterns in the weekly traffic')
+        m1, m2 = st.columns(2)
+        m1.metric('Components for 80% of the variance', f'{pca["n_for_80"]} of {len(chokepoints)}', border=True)
+        m2.metric('The first component explains', f'{pca["share"][0]:.1f}%', border=True)
+        numbers = list(range(1, len(chokepoints) + 1))
+        scree = go.Figure(go.Bar(x=numbers, y=pca['share'], name='Each component', marker_color=C['gray'],
+                                 hovertemplate='PC%{x}: %{y:.1f}%<extra></extra>'))
+        scree.add_scatter(x=numbers, y=pca['cumulative'], name='Cumulative', line=dict(color=C['primary'], width=1.8),
+                          hovertemplate='First %{x}: %{y:.0f}%<extra></extra>')
+        scree.add_hline(y=80, line_dash='dash', line_color=C['text'], line_width=1)
+        scree.update_layout(height=300, margin=dict(l=0, r=0, t=10, b=0),
+                            legend=dict(orientation='h', yanchor='top', y=-0.2, x=0, font=dict(size=11)),
+                            xaxis=dict(title='component'), yaxis=dict(ticksuffix='%', gridcolor=C['grid']))
+        st.plotly_chart(scree, config={'displayModeBar': False})
+        leaders = pca['loadings']['PC1'].abs().nlargest(5).index
+        closest = pca['corr_with_gap'].abs().idxmax()
+        st.caption(f'Largest weights in the first component: {", ".join(short(n) for n in leaders)}. The component '
+                   f'most related to the gap is {closest} (correlation {pca["corr_with_gap"][closest]:+.2f}). Because the signal '
+                   'sits in one chokepoint and not in a shared pattern, regression on components does worse than Lasso.')
+    with kmeans_col:
+        st.markdown('**k-means** · groups of chokepoints whose traffic rises and falls together')
+        k = st.slider('Number of clusters (k)', min(clusters), max(clusters), 4, key='k')
+        group = clusters[k]
+        m1, m2 = st.columns(2)
+        m1.metric('Silhouette score', f'{group["silhouette"]:.2f}', 'near 0 means loose groups', delta_color='off',
+                  delta_arrow='off', border=True)
+        m2.metric('R² from the cluster averages', f'{group["r2"]:.2f}',
+                  f'{M.score(weekly[GAP], oof["Lasso"])["r2"]:.2f} with Lasso on all {len(chokepoints)}', delta_color='off',
+                  delta_arrow='off', border=True)
+        by_k = go.Figure(go.Scatter(x=list(clusters), y=[clusters[n]['silhouette'] for n in clusters], mode='lines+markers',
+                                    line=dict(color=C['gray'], width=1.8), hovertemplate='k = %{x}: %{y:.3f}<extra></extra>',
+                                    marker=dict(size=[14 if n == k else 7 for n in clusters],
+                                                color=[C['primary'] if n == k else C['gray'] for n in clusters])))
+        by_k.update_layout(height=220, margin=dict(l=0, r=0, t=10, b=0), xaxis=dict(title='k', dtick=1),
+                           yaxis=dict(title='silhouette', range=[0, 0.25], gridcolor=C['grid']))
+        st.plotly_chart(by_k, config={'displayModeBar': False})
+        silhouettes = [clusters[n]['silhouette'] for n in clusters]
+        st.caption(f'No k gives clean groups: the silhouette score stays between {min(silhouettes):.2f} and '
+                   f'{max(silhouettes):.2f}, far from 1.')
+    of, traffic = group['cluster_of'], group['traffic']
+    members = pd.DataFrame({'Chokepoints': of.groupby(of).apply(lambda s: ', '.join(short(n) for n in s.index)),
+                            'Traffic vs normal, 2024': traffic.loc['2024'].mean().map(pct),
+                            'Traffic vs normal, since Mar 2026': traffic.loc['2026-03':].mean().map(pct),
+                            'Correlation with the gap': traffic.corrwith(weekly[GAP]).map('{:+.2f}'.format)})
+    members.index = [f'Cluster {n + 1}' for n in members.index]
+    st.table(members)   # a table, not a dataframe, so the long lists of chokepoints wrap and stay readable
+    st.caption(f'Hormuz sits in cluster {of[HORMUZ] + 1} with {int((of == of[HORMUZ]).sum()) - 1} other chokepoints. '
+               'Averaging it with them washes out its signal, so clustering describes the traffic but does not predict the gap.')
 
 with model_tab:
     scores = {name: M.score(weekly[GAP], oof[name]) for name in oof.columns}
